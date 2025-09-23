@@ -1,2 +1,2 @@
-# EcoCycle
-Our Hackathon Project at Chitkara University
+# sih-hackathon
+Our SIH Hackathon Project at Quantum University
