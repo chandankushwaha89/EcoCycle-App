@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EcoCycle - Leaderboard</title>
+  <link rel="stylesheet" href="leaderboard.css">
+  <link rel="icon" href="images/logo-2.png">
+</head>
+<body>
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <img src="images/logo-2.png" alt="EcoCycle Logo">
+      <h1>EcoCycle</h1>
+    </div>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="dashboard.html">Dashboard</a>
+      <button id="logoutBtn" class="logout-btn">Logout</button>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="leaderboard-main">
+    <div class="container">
+      <!-- Page Title -->
+      <div class="page-header">
+        <h1>🏆 EcoCycle Leaderboards</h1>
+        <p>See how you rank among eco-warriors in your city and globally!</p>
+      </div>
+
+      <!-- User Stats Card -->
+      <div class="user-stats-card">
+        <div class="user-info">
+          <div class="user-avatar">
+            <span id="userInitials">--</span>
+          </div>
+          <div class="user-details">
+            <h3 id="userName">Loading...</h3>
+            <p id="userEmail">Loading...</p>
+            <div class="user-metrics">
+              <div class="metric">
+                <span class="metric-value" id="userPoints">0</span>
+                <span class="metric-label">Points</span>
+              </div>
+              <div class="metric">
+                <span class="metric-value" id="donationCount">0</span>
+                <span class="metric-label">Donations</span>
+              </div>
+              <div class="metric">
+                <span class="metric-value" id="receivedCount">0</span>
+                <span class="metric-label">Received</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="user-rank">
+          <div class="rank-badge">
+            <span class="rank-number" id="userRank">#--</span>
+            <span class="rank-label">Your Rank</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leaderboard Controls -->
+      <div class="leaderboard-controls">
+        <button id="cityLeaderboardBtn" class="tab-btn active">
+          <span class="tab-icon">🏙️</span>
+          <span class="tab-text">By City</span>
+        </button>
+        <button id="globalLeaderboardBtn" class="tab-btn">
+          <span class="tab-icon">🌍</span>
+          <span class="tab-text">Global Top 20</span>
+        </button>
+      </div>
+
+      <!-- Leaderboard Content -->
+      <div id="leaderboardContainer" class="leaderboard-content">
+        <div class="loading-message">
+          <div class="loading-spinner"></div>
+          <p>Loading leaderboard...</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <p>&copy; 2024 EcoCycle. Making the world greener, one donation at a time.</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/axios@1.6.0/dist/axios.min.js"></script>
+  <script src="leaderboard.js"></script>
+</body>
+</html>
