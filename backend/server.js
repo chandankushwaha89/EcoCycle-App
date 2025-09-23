@@ -12,6 +12,7 @@ import authRoute from "./routes/auth.js";
 import itemsRoute from "./routes/items.js";
 import matchRoute from "./routes/match.js";
 import leaderboardRoute from "./routes/leaderboard.js";
+import forgotPasswordRoute from "./routes/forgotPassword.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,6 +37,7 @@ app.use("/api/auth", authRoute);
 app.use("/api/items", itemsRoute);
 app.use("/api/match", matchRoute);
 app.use("/api/leaderboard", leaderboardRoute);
+app.use("/api/forgotPassword", forgotPasswordRoute);
 
 app.get('/', (req, res) => {
   res.send('EcoCycle/Donor-Receiver API is running.');

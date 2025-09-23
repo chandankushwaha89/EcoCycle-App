@@ -61,15 +61,20 @@ export const getItems = async (req, res) => {
       .sort({ createdAt: -1 })
       .skip(Number(skip))
       .limit(Number(limit))
-      .populate('ownerId', 'name email'); // Include owner details
+      .populate('ownerId', 'name email phone') // Include owner details with phone
+      .populate('claimedBy', 'name email phone'); // Include claimer details with phone
 
     const total = await Item.countDocuments(filter);
     
-    // Transform items to include proper image URLs and owner info
+    // Transform items to include proper image URLs and user info
     const transformedItems = items.map(item => ({
       ...item.toObject(),
       ownerName: item.ownerId?.name || 'Anonymous',
-      ownerEmail: item.ownerId?.email,
+      ownerEmail: item.ownerId?.email || 'Not provided',
+      ownerPhone: item.ownerId?.phone || 'Not provided',
+      claimerName: item.claimedBy?.name || null,
+      claimerEmail: item.claimedBy?.email || null,
+      claimerPhone: item.claimedBy?.phone || null,
       images: item.images.map(img => img.startsWith('/') ? img : `/${img}`)
     }));
 

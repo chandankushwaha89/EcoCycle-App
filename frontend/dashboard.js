@@ -24,19 +24,20 @@ const receivedItemsGrid = document.getElementById('receivedItemsGrid');
 const logoutBtn = document.getElementById('logoutBtn');
 const refreshLocationBtn = document.getElementById('refreshLocationBtn');
 const pinLocationBtn = document.getElementById('pinLocationBtn');
+const searchInput = document.getElementById('searchInput');
+const clearSearchBtn = document.getElementById('clearSearchBtn');
 
 // Initialize dashboard when page loads
 document.addEventListener('DOMContentLoaded', function() {
     checkAuthentication();
     initializeEventListeners();
-    initializeLeaderboard();
     
     // Initialize map with default location immediately
     setTimeout(() => {
         if (!map) {
             initializeMap();
         }
-    }, 1000); // Wait 1 second for other initialization
+    }, 100);
 });
 
 // Check if user is authenticated
@@ -128,13 +129,24 @@ async function loadReceivedOnDashboard() {
                 return `${Math.floor(days / 365)} years ago`;
             })();
 
+            // Format donor contact information (always show for received items since they're already claimed)
+            const donorInfo = `
+                <div class="donor-contact-info">
+                    <h4>📞 Donor Contact Information:</h4>
+                    <p><strong>👤 Name:</strong> ${item.ownerName || 'Anonymous'}</p>
+                    <p><strong>📧 Email:</strong> ${item.ownerEmail || 'Not provided'}</p>
+                    <p><strong>📞 Phone:</strong> ${item.ownerPhone || 'Not provided'}</p>
+                    <p class="contact-note">💡 You can contact the donor to coordinate pickup/delivery</p>
+                </div>
+            `;
+
             return `
                 <div class="card">
                     ${imageUrl ? `<img src="${imageUrl}" alt="${item.itemName}" class="product-img">` : ''}
                     <h3>${item.itemName} <span class="received-badge">✅ Received ${timeAgo}</span></h3>
                     <p><strong>Category:</strong> ${item.category || ''}</p>
-                    <p><strong>From:</strong> ${item.ownerName || 'Anonymous'}</p>
                     <p><strong>Location:</strong> ${locationStr}</p>
+                    ${donorInfo}
                 </div>
             `;
         }).join('');
@@ -254,6 +266,23 @@ function displayDonations(donations) {
             }
         }
 
+        // Show contact information only for claimed items (receiver info for donor)
+        let contactInfo = '';
+        if (donation.isClaimed && donation.claimedBy) {
+            const hasContactInfo = donation.claimerName || donation.claimerEmail || donation.claimerPhone;
+            if (hasContactInfo) {
+                contactInfo = `
+                    <div class="contact-info">
+                        <h4>📞 Receiver Contact Information:</h4>
+                        <p><strong>👤 Name:</strong> ${donation.claimerName || 'Anonymous'}</p>
+                        <p><strong>📧 Email:</strong> <span class="contact-detail">${donation.claimerEmail || 'Not provided'}</span></p>
+                        <p><strong>📞 Phone:</strong> <span class="contact-detail">${donation.claimerPhone || 'Not provided'}</span></p>
+                        <p class="contact-note">💡 Contact the receiver to coordinate delivery</p>
+                    </div>
+                `;
+            }
+        }
+
         return `
             <div class="card" data-item-id="${donation._id}">
                 ${imageUrl ? `<img src="${imageUrl}" 
@@ -263,6 +292,7 @@ function displayDonations(donations) {
                 <p>📍 ${locationText}</p>
                 <p class="item-category">${donation.category || 'Uncategorized'}</p>
                 ${isUrgent ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
+                ${contactInfo}
                 <div class="card-actions">
                     ${donation.isClaimed || donation.claimedBy ? '<span class="claimed-badge">✅ Claimed</span>' : `<button class="delete" onclick="deleteDonation('${donation._id}')">Delete</button>`}
                 </div>
@@ -760,6 +790,15 @@ function initializeEventListeners() {
     closeOverlay();
   }
 });
+
+    // Search functionality
+    if (searchInput) {
+        searchInput.addEventListener('input', searchDonations);
+    }
+
+    if (clearSearchBtn) {
+        clearSearchBtn.addEventListener('click', clearSearch);
+    }
 }
 
 // Handle donate form submission
@@ -1187,13 +1226,13 @@ style.textContent = `
         color: #333;
         font-size: 14px;
     }
-    
+
     .map-controls {
         display: flex;
         gap: 10px;
         margin-top: 10px;
     }
-    
+
     .refresh-location-btn, .pin-location-btn {
         flex: 1;
         padding: 8px 12px;
@@ -1205,16 +1244,16 @@ style.textContent = `
         font-size: 12px;
         transition: background-color 0.2s;
     }
-    
+
     .refresh-location-btn:hover, .pin-location-btn:hover {
         background-color: #0056b3;
     }
-    
+
     .refresh-location-btn:disabled, .pin-location-btn:disabled {
         background-color: #6c757d;
         cursor: not-allowed;
     }
-    
+
     .pin-note {
         display: block;
         color: #666;
@@ -1223,12 +1262,12 @@ style.textContent = `
         font-style: italic;
         text-align: center;
     }
-    
+
     #map {
         border: 1px solid #ddd;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
-    
+
     .location-note, .image-note {
         display: block;
         color: #666;
@@ -1236,7 +1275,7 @@ style.textContent = `
         margin-top: 5px;
         font-style: italic;
     }
-    
+
     input[readonly] {
         background-color: #f8f9fa;
         cursor: not-allowed;
@@ -1444,4 +1483,130 @@ function displayGlobalLeaderboard(users) {
     `;
     
     container.innerHTML = html;
+}
+
+// Search functionality
+function searchDonations() {
+    const searchQuery = searchInput.value.toLowerCase().trim();
+    
+    // Show/hide clear button
+    if (clearSearchBtn) {
+        if (searchQuery.length > 0) {
+            clearSearchBtn.classList.add('visible');
+        } else {
+            clearSearchBtn.classList.remove('visible');
+        }
+    }
+    
+    // If no search query, show all donations
+    if (searchQuery === '') {
+        displayDonations(donations);
+        return;
+    }
+    
+    // Filter donations based on search query
+    const filteredDonations = donations.filter(donation => {
+        const itemName = (donation.itemName || donation.name || '').toLowerCase();
+        const category = (donation.category || '').toLowerCase();
+        
+        return itemName.includes(searchQuery) || category.includes(searchQuery);
+    });
+    
+    // Display filtered results
+    displayFilteredDonations(filteredDonations, searchQuery);
+}
+
+function displayFilteredDonations(filteredDonations, searchQuery) {
+    if (!donationsGrid) return;
+    
+    // Add search results info
+    let resultsInfo = '';
+    if (filteredDonations.length === 0) {
+        resultsInfo = `<div class="search-results-info">❌ No items found matching "${searchQuery}"</div>`;
+    } else if (filteredDonations.length === 1) {
+        resultsInfo = `<div class="search-results-info">✅ Found 1 item matching "${searchQuery}"</div>`;
+    } else {
+        resultsInfo = `<div class="search-results-info">✅ Found ${filteredDonations.length} items matching "${searchQuery}"</div>`;
+    }
+    
+    if (filteredDonations.length === 0) {
+        donationsGrid.innerHTML = resultsInfo + '<div class="no-items">No donations match your search criteria. Try different keywords.</div>';
+        return;
+    }
+    
+    // Use the existing displayDonations logic but with filtered data
+    const filteredHTML = filteredDonations.map(donation => {
+        // Format location properly
+        let locationText = 'Location not specified';
+        if (donation.location) {
+            if (typeof donation.location === 'string') {
+                locationText = donation.location;
+            } else if (donation.location.coordinates) {
+                locationText = `Lat: ${donation.location.coordinates[1].toFixed(4)}, Lon: ${donation.location.coordinates[0].toFixed(4)}`;
+            }
+        }
+
+        // Format priority/urgent status
+        const isUrgent = donation.priority === true || donation.priority === 'true' || donation.urgent === true;
+
+        // Get the first image URL
+        let imageUrl = '';
+        if (donation.images && donation.images.length > 0) {
+            const firstImage = donation.images[0];
+            
+            if (firstImage.startsWith('http')) {
+                imageUrl = firstImage;
+            } else if (firstImage.startsWith('/')) {
+                imageUrl = `http://localhost:5000${firstImage}`;
+            } else {
+                imageUrl = `http://localhost:5000/uploads/${firstImage}`;
+            }
+        }
+
+        // Show contact information only for claimed items (receiver info for donor)
+        let contactInfo = '';
+        if (donation.isClaimed && donation.claimedBy) {
+            const hasContactInfo = donation.claimerName || donation.claimerEmail || donation.claimerPhone;
+            if (hasContactInfo) {
+                contactInfo = `
+                    <div class="contact-info">
+                        <h4>📞 Receiver Contact Information:</h4>
+                        <p><strong>👤 Name:</strong> ${donation.claimerName || 'Anonymous'}</p>
+                        <p><strong>📧 Email:</strong> <span class="contact-detail">${donation.claimerEmail || 'Not provided'}</span></p>
+                        <p><strong>📞 Phone:</strong> <span class="contact-detail">${donation.claimerPhone || 'Not provided'}</span></p>
+                        <p class="contact-note">💡 Contact the receiver to coordinate delivery</p>
+                    </div>
+                `;
+            }
+        }
+
+        return `
+            <div class="card" data-item-id="${donation._id}">
+                ${imageUrl ? `<img src="${imageUrl}" 
+                     alt="${donation.itemName || donation.name || 'Item'}" 
+                     class="product-img">` : ''}
+                <h3>${donation.itemName || donation.name || 'Unnamed Item'}</h3>
+                <p>📍 ${locationText}</p>
+                <p class="item-category">${donation.category || 'Uncategorized'}</p>
+                ${isUrgent ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
+                ${contactInfo}
+                <div class="card-actions">
+                    ${donation.isClaimed || donation.claimedBy ? '<span class="claimed-badge">✅ Claimed</span>' : `<button class="delete" onclick="deleteDonation('${donation._id}')">Delete</button>`}
+                </div>
+            </div>
+        `;
+    }).join('');
+    
+    donationsGrid.innerHTML = resultsInfo + filteredHTML;
+}
+
+function clearSearch() {
+    if (searchInput) {
+        searchInput.value = '';
+    }
+    if (clearSearchBtn) {
+        clearSearchBtn.classList.remove('visible');
+    }
+    // Show all donations
+    displayDonations(donations);
 }

@@ -40,6 +40,15 @@ const userSchema = new Schema({
     password: {
         type: String,
         required: true
+    },
+    // OTP-based password reset fields
+    resetOTP: {
+        type: String,
+        default: null
+    },
+    resetOTPExpires: {
+        type: Date,
+        default: null
     }
 }, { timestamps: true });
 

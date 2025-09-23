@@ -75,6 +75,10 @@
       <!-- Donations Section -->
       <section class="donations-section">
         <h2>🎁 Your Donations</h2>
+        <div class="search-container">
+          <input type="text" id="searchInput" placeholder="🔍 Search by item name or category..." class="search-input">
+          <button id="clearSearchBtn" class="clear-search-btn" title="Clear search">✕</button>
+        </div>
         <div class="product-grid" id="donationsGrid">
           <div class="loading-message">Loading donations...</div>
         </div>
@@ -85,18 +89,6 @@
         <h2>✅ Received Items</h2>
         <div class="product-grid" id="receivedItemsGrid">
           <div class="loading-message">Loading received items...</div>
-        </div>
-      </section>
-
-      <!-- Leaderboard Section -->
-      <section class="leaderboard-section">
-        <h2>🏆 City Leaderboards</h2>
-        <div class="leaderboard-controls">
-          <button id="cityLeaderboardBtn" class="leaderboard-tab active">By City</button>
-          <button id="globalLeaderboardBtn" class="leaderboard-tab">Global Top 20</button>
-        </div>
-        <div id="leaderboardContainer">
-          <div class="loading-message">Loading leaderboard...</div>
         </div>
       </section>
     </div>
