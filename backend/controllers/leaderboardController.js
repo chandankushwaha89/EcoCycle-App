@@ -144,7 +144,7 @@ function getCityName(lat, lng) {
 export const getGlobalLeaderboard = async (req, res) => {
     try {
         const topUsers = await User.find({})
-            .select('name email points donationCount receivedCount lastLocation')
+            .select('name email points donationCount receivedCount')
             .sort({ points: -1 })
             .limit(20);
 
@@ -155,12 +155,7 @@ export const getGlobalLeaderboard = async (req, res) => {
             points: user.points,
             donationCount: user.donationCount,
             receivedCount: user.receivedCount,
-            totalActivity: user.donationCount + user.receivedCount,
-            city: user.lastLocation?.city && user.lastLocation.city.trim().length > 0
-                    ? user.lastLocation.city
-                    : (user.lastLocation?.latitude != null && user.lastLocation?.longitude != null
-                        ? getCityName(user.lastLocation.latitude, user.lastLocation.longitude)
-                        : 'Unknown')
+            totalActivity: user.donationCount + user.receivedCount
         }));
 
         res.status(200).json({ success: true, data: leaderboard });

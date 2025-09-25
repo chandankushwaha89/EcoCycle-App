@@ -228,7 +228,6 @@ function displayGlobalLeaderboard(users) {
                 <div class="leaderboard-header">
                     <span class="rank-col">Rank</span>
                     <span class="name-col">Name</span>
-                    <span class="city-col">City</span>
                     <span class="points-col">Points</span>
                     <span class="activity-col">Activity</span>
                 </div>
@@ -242,7 +241,6 @@ function displayGlobalLeaderboard(users) {
             <div class="leaderboard-row ${isCurrentUser ? 'current-user' : ''}">
                 <span class="rank-col">${rankEmoji}</span>
                 <span class="name-col">${user.name}${isCurrentUser ? ' (You)' : ''}</span>
-                <span class="city-col">${user.city}</span>
                 <span class="points-col">${user.points}</span>
                 <span class="activity-col">${user.donationCount}D / ${user.receivedCount}R</span>
             </div>
