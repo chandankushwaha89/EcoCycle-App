@@ -78,36 +78,38 @@ function setLoading(button, isLoading) {
 
 // Form Validation
 function validateSignupForm(formData) {
-    const { name, email, phone, password, confirmPassword } = formData;
+    const name = formData.name.trim();
+    const email = formData.email.trim();
+    const phone = formData.phone.trim();
+    const { password, confirmPassword } = formData;
     
-    if (!name.trim()) {
-        return 'Name is required';
+    if (name.length < 3 || name.length > 30) {
+        return 'Name must be between 3 and 30 characters';
     }
     
-    if (!email.trim()) {
+    if (!email) {
         return 'Email is required';
     }
     
-    if (!phone.trim()) {
-        return 'Phone number is required';
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+        return 'Please enter a valid email address';
+    }
+
+    if (!/^[0-9]{10}$/.test(phone)) {
+        return 'Phone number must be exactly 10 digits';
     }
     
     if (!password) {
         return 'Password is required';
     }
     
-    if (password.length < 6) {
-        return 'Password must be at least 6 characters';
+    if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+        return 'Password must be at least 8 characters and include uppercase, lowercase, number & special character';
     }
     
     if (password !== confirmPassword) {
         return 'Passwords do not match';
-    }
-    
-    // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-        return 'Please enter a valid email address';
     }
     
     return null; // No errors

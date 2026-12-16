@@ -144,7 +144,7 @@ function getCityName(lat, lng) {
 export const getGlobalLeaderboard = async (req, res) => {
     try {
         const topUsers = await User.find({})
-            .select('name email points donationCount receivedCount')
+            .select('name email points donationCount receivedCount lastLocation')
             .sort({ points: -1 })
             .limit(20);
 
@@ -152,6 +152,7 @@ export const getGlobalLeaderboard = async (req, res) => {
             rank: index + 1,
             name: user.name,
             email: user.email,
+            city: user.lastLocation?.city || 'Unknown',
             points: user.points,
             donationCount: user.donationCount,
             receivedCount: user.receivedCount,

@@ -1,26 +1,47 @@
 import User from '../models/User.js';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
-import bcrypt from 'bcrypt';
 
-// Configure nodemailer (you'll need to set up your email service)
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
+const escapeHtml = (str = '') =>
+    String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+// Configure nodemailer using environment settings
+const createTransporter = () => {
+    if (process.env.EMAIL_HOST) {
+        const port = Number(process.env.EMAIL_PORT) || 587;
+        return nodemailer.createTransport({
+            host: process.env.EMAIL_HOST,
+            port,
+            secure: port === 465,
+            auth: {
+                user: process.env.EMAIL_USER,
+                pass: process.env.EMAIL_PASS
+            }
+        });
     }
-});
+    return nodemailer.createTransport({
+        service: process.env.EMAIL_SERVICE || 'gmail',
+        auth: {
+            user: process.env.EMAIL_USER,
+            pass: process.env.EMAIL_PASS
+        }
+    });
+};
 
 // Generate 6-digit OTP
 const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return crypto.randomInt(100000, 1000000).toString();
 };
 
 // Request password reset with OTP
 export const forgotPassword = async (req, res) => {
     try {
-        const { email } = req.body;
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
         if (!email) {
             return res.status(400).json({ 
@@ -30,7 +51,7 @@ export const forgotPassword = async (req, res) => {
         }
 
         // Find user by email
-        const user = await User.findOne({ email: email.toLowerCase() });
+        const user = await User.findOne({ email });
         if (!user) {
             return res.status(404).json({ 
                 success: false, 
@@ -50,7 +71,7 @@ export const forgotPassword = async (req, res) => {
         const message = `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                 <h2 style="color: #4CAF50;">Password Reset Request</h2>
-                <p>Hello ${user.name},</p>
+                <p>Hello ${escapeHtml(user.name)},</p>
                 <p>You requested a password reset for your EcoCycle account.</p>
                 <p>Your One-Time Password (OTP) is:</p>
                 <div style="background-color: #f5f5f5; padding: 20px; text-align: center; margin: 20px 0;">
@@ -66,6 +87,7 @@ export const forgotPassword = async (req, res) => {
 
         // Send email
         try {
+            const transporter = createTransporter();
             await transporter.sendMail({
                 from: process.env.EMAIL_USER,
                 to: user.email,
@@ -103,7 +125,8 @@ export const forgotPassword = async (req, res) => {
 // Verify OTP
 export const verifyOTP = async (req, res) => {
     try {
-        const { email, otp } = req.body;
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        const otp = req.body?.otp != null ? String(req.body.otp).trim() : '';
 
         if (!email || !otp) {
             return res.status(400).json({
@@ -114,7 +137,7 @@ export const verifyOTP = async (req, res) => {
 
         // Find user with valid OTP that hasn't expired
         const user = await User.findOne({
-            email: email.toLowerCase(),
+            email,
             resetOTP: otp,
             resetOTPExpires: { $gt: Date.now() }
         });
@@ -144,7 +167,9 @@ export const verifyOTP = async (req, res) => {
 // Reset password with OTP
 export const resetPassword = async (req, res) => {
     try {
-        const { email, otp, newPassword } = req.body;
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        const otp = req.body?.otp != null ? String(req.body.otp).trim() : '';
+        const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
         if (!email || !otp || !newPassword) {
             return res.status(400).json({
@@ -162,7 +187,7 @@ export const resetPassword = async (req, res) => {
 
         // Find user with valid OTP that hasn't expired
         const user = await User.findOne({
-            email: email.toLowerCase(),
+            email,
             resetOTP: otp,
             resetOTPExpires: { $gt: Date.now() }
         });

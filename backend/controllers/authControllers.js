@@ -121,8 +121,11 @@ export const verifyAuth = async (req, res) => {
 export const updateLocation = async (req, res) => {
     try {
         const { latitude, longitude, city, state, country } = req.body;
-        if (typeof latitude !== 'number' || typeof longitude !== 'number') {
-            return res.status(400).json({ message: 'latitude and longitude must be numbers' });
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+            return res.status(400).json({ message: 'latitude and longitude must be finite numbers' });
+        }
+        if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            return res.status(400).json({ message: 'latitude or longitude out of bounds' });
         }
 
         const user = await User.findById(req.userId);

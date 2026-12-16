@@ -1,6 +1,15 @@
 // API Base URL
 const API_BASE_URL = 'http://localhost:5000/api';
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 // Global variables
 let currentUser = null;
 
@@ -180,7 +189,7 @@ function displayCityLeaderboard(cityData) {
     Object.entries(cityData).forEach(([cityName, users]) => {
         html += `
             <div class="city-leaderboard">
-                <h3 class="city-title">🏙️ ${cityName}</h3>
+                <h3 class="city-title">🏙️ ${escapeHtml(cityName)}</h3>
                 <div class="leaderboard-table">
                     <div class="leaderboard-header">
                         <span class="rank-col">Rank</span>
@@ -197,7 +206,7 @@ function displayCityLeaderboard(cityData) {
             html += `
                 <div class="leaderboard-row ${isCurrentUser ? 'current-user' : ''}">
                     <span class="rank-col">${rankEmoji}</span>
-                    <span class="name-col">${user.name}${isCurrentUser ? ' (You)' : ''}</span>
+                    <span class="name-col">${escapeHtml(user.name)}${isCurrentUser ? ' (You)' : ''}</span>
                     <span class="points-col">${user.points}</span>
                     <span class="activity-col">${user.donationCount}D / ${user.receivedCount}R</span>
                 </div>
@@ -240,7 +249,7 @@ function displayGlobalLeaderboard(users) {
         html += `
             <div class="leaderboard-row ${isCurrentUser ? 'current-user' : ''}">
                 <span class="rank-col">${rankEmoji}</span>
-                <span class="name-col">${user.name}${isCurrentUser ? ' (You)' : ''}</span>
+                <span class="name-col">${escapeHtml(user.name)}${isCurrentUser ? ' (You)' : ''}</span>
                 <span class="points-col">${user.points}</span>
                 <span class="activity-col">${user.donationCount}D / ${user.receivedCount}R</span>
             </div>

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Item from '../models/Item.js';
 
@@ -5,7 +6,9 @@ export const passMatch = async (req, res) => {
   try {
     const userId = req.userId;
     const { itemId } = req.body;
-    if (!itemId) return res.status(400).json({ message: 'itemId required' });
+    if (!itemId || !mongoose.isValidObjectId(itemId)) {
+      return res.status(400).json({ message: 'Valid itemId required' });
+    }
 
     const item = await Item.findById(itemId);
     if (!item) return res.status(404).json({ message: 'Item not found' });

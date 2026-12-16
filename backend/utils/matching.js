@@ -24,8 +24,8 @@ export function buildVector(item, maps = {}) {
   return [
     mapIndex(categoryMap, (item.category || '').toLowerCase()),
     mapIndex(genderMap, (item.gender || 'other').toLowerCase()),
-    item.location.coordinates[1] || 0,
-    item.location.coordinates[0] || 0
+    item.location?.coordinates?.[1] ?? 0,
+    item.location?.coordinates?.[0] ?? 0
   ];
 }
 
@@ -70,8 +70,10 @@ export function computeScores(receiver, candidate, fuseNameScore, knnDistance, o
   }
 
   let ruleScore = Math.min(1, rulePoints / ruleMax);
-  let nameScore = 1 - (fuseNameScore || 1);
-  let knnScore = 1 / (1 + (knnDistance || 0));
+  // Fuse returns 0 for an exact match and 1 for no match; avoid `|| 1` which discards 0.
+  const normalizedFuse = Number.isFinite(fuseNameScore) ? fuseNameScore : 1;
+  let nameScore = 1 - normalizedFuse;
+  let knnScore = 1 / (1 + (Number.isFinite(knnDistance) ? knnDistance : 0));
   let combinedScore = wRule * ruleScore + wName * nameScore + wKnn * knnScore;
   if (candidate.priority) combinedScore += 0.05;
 
