@@ -1,11 +1,18 @@
 import { z } from "zod";
 
+const normalizedEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ message: "Invalid email format" }));
+
 export const signupSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(3, { message: "Name must have at least 3 characters" })
     .max(30, { message: "Name must have at most 30 characters" }),
-  email: z.email({ message: "Invalid email format" }),
+  email: normalizedEmailSchema,
   password: z
     .string()
     .min(8, { message: "Password must be at least 8 characters" })
@@ -15,10 +22,11 @@ export const signupSchema = z.object({
     ),
   phone: z
     .string()
+    .trim()
     .refine((val) => /^[0-9]{10}$/.test(val), { message: "Phone number must be exactly 10 digits" }),
 });
 
 export const loginSchema = z.object({
-  email: z.email({ message: "Invalid email format" }),
+  email: normalizedEmailSchema,
   password: z.string().min(1, { message: "Password is required" }),
 });

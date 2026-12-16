@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Item from '../models/Item.js';
 
 export const createItem = async (req, res) => {
@@ -7,13 +8,31 @@ export const createItem = async (req, res) => {
       return res.status(400).json({ message: 'Exactly 2 images are required' });
     }
     const images = files.map(f => `/uploads/${f.filename}`);
-  const { itemName, itemType, category, gender, priority, location } = req.body;
+    const { itemName, itemType, category, gender = 'other', priority, location } = req.body;
 
+    if (!itemName || !String(itemName).trim()) {
+      return res.status(400).json({ message: 'Item name is required.' });
+    }
+    if (!category || !String(category).trim()) {
+      return res.status(400).json({ message: 'Category is required.' });
+    }
     if (!itemType || !['donation', 'request'].includes(itemType)) {
-        return res.status(400).json({ message: 'Item type must be either "donation" or "request".' });
+      return res.status(400).json({ message: 'Item type must be either "donation" or "request".' });
+    }
+    if (!['male', 'female', 'other'].includes(gender)) {
+      return res.status(400).json({ message: 'Gender must be "male", "female", or "other".' });
     }
 
-    const parsedLocation = JSON.parse(location);
+    let parsedLocation;
+    try {
+      parsedLocation = typeof location === 'string' ? JSON.parse(location) : location;
+    } catch {
+      return res.status(400).json({ message: 'Invalid location JSON format' });
+    }
+    if (!parsedLocation || typeof parsedLocation !== 'object') {
+      return res.status(400).json({ message: 'Location coordinates are required' });
+    }
+
     const lat = parseFloat(parsedLocation.lat);
     const lon = parseFloat(parsedLocation.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
@@ -26,9 +45,11 @@ export const createItem = async (req, res) => {
 
     const item = new Item({
       ownerId: req.userId,
-      itemType, // Set from request body
-  itemName, category, gender,
-      priority: priority === 'true',
+      itemType,
+      itemName: String(itemName).trim(),
+      category: String(category).trim(),
+      gender,
+      priority: priority === 'true' || priority === true,
       location: loc,
       images
     });
@@ -40,17 +61,23 @@ export const createItem = async (req, res) => {
 };
 
 export const getItems = async (req, res) => {
-  const { page = 1, limit = 20, claimedBy } = req.query;
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const { claimedBy } = req.query;
   let filter = {};
 
   if (claimedBy) {
-    // If claimedBy is provided, fetch items claimed by this user
-    filter = { 
-      claimedBy,
-      isClaimed: true 
+    if (!mongoose.isValidObjectId(claimedBy)) {
+      return res.status(400).json({ message: 'Invalid claimedBy user ID' });
+    }
+    if (String(claimedBy) !== String(req.userId)) {
+      return res.status(403).json({ message: 'Forbidden: cannot view another user\'s claimed items' });
+    }
+    filter = {
+      claimedBy: req.userId,
+      isClaimed: true
     };
   } else {
-    // Otherwise fetch items owned by the user
     filter = { ownerId: req.userId };
   }
 
@@ -59,14 +86,13 @@ export const getItems = async (req, res) => {
   try {
     const items = await Item.find(filter)
       .sort({ createdAt: -1 })
-      .skip(Number(skip))
-      .limit(Number(limit))
-      .populate('ownerId', 'name email phone') // Include owner details with phone
-      .populate('claimedBy', 'name email phone'); // Include claimer details with phone
+      .skip(skip)
+      .limit(limit)
+      .populate('ownerId', 'name email phone')
+      .populate('claimedBy', 'name email phone');
 
     const total = await Item.countDocuments(filter);
-    
-    // Transform items to include proper image URLs and user info
+
     const transformedItems = items.map(item => ({
       ...item.toObject(),
       ownerName: item.ownerId?.name || 'Anonymous',
@@ -78,11 +104,11 @@ export const getItems = async (req, res) => {
       images: item.images.map(img => img.startsWith('/') ? img : `/${img}`)
     }));
 
-    res.json({ 
-      page: Number(page), 
-      limit: Number(limit), 
-      total, 
-      items: transformedItems 
+    res.json({
+      page,
+      limit,
+      total,
+      items: transformedItems
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -92,17 +118,21 @@ export const getItems = async (req, res) => {
 export const deleteItem = async (req, res) => {
   try {
     const { id } = req.params;
-  const item = await Item.findOne({ _id: id, ownerId: req.userId });
-    
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid item ID' });
+    }
+
+    const item = await Item.findOne({ _id: id, ownerId: req.userId });
+
     if (!item) {
       return res.status(404).json({ message: 'Item not found or you do not have permission to delete it' });
     }
-    
+
     // Prevent deletion if the item has already been claimed via a match
     if (item.isClaimed) {
       return res.status(400).json({ message: 'Cannot delete this item because it has already been claimed.' });
     }
-    
+
     await Item.findByIdAndDelete(id);
     res.json({ message: 'Item deleted successfully' });
   } catch (err) {

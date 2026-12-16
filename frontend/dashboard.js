@@ -1,5 +1,21 @@
 // API Base URL
 const API_BASE_URL = 'http://localhost:5000/api';
+const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function resolveImageUrl(imagePath) {
+    if (!imagePath) return '';
+    if (imagePath.startsWith('http')) return imagePath;
+    return `${API_ORIGIN}${imagePath.startsWith('/') ? imagePath : `/uploads/${imagePath}`}`;
+}
 
 // Global variables
 let currentUser = null;
@@ -7,6 +23,7 @@ let donations = [];
 let userLocation = null;
 let map = null;
 let userMarker = null;
+let accuracyCircle = null;
 let pinMode = false;
 let pinnedLocation = null;
 
@@ -112,9 +129,7 @@ async function loadReceivedOnDashboard() {
         }
 
         receivedItemsGrid.innerHTML = items.map(item => {
-            const imageUrl = item.images && item.images[0]
-                ? `http://localhost:5000${item.images[0]}`
-                : '';
+            const imageUrl = item.images && item.images[0] ? resolveImageUrl(item.images[0]) : '';
             const locationStr = item.location?.coordinates
                 ? `${item.location.coordinates[1].toFixed(4)}, ${item.location.coordinates[0].toFixed(4)}`
                 : 'Location not available';
@@ -133,19 +148,19 @@ async function loadReceivedOnDashboard() {
             const donorInfo = `
                 <div class="donor-contact-info">
                     <h4>📞 Donor Contact Information:</h4>
-                    <p><strong>👤 Name:</strong> ${item.ownerName || 'Anonymous'}</p>
-                    <p><strong>📧 Email:</strong> ${item.ownerEmail || 'Not provided'}</p>
-                    <p><strong>📞 Phone:</strong> ${item.ownerPhone || 'Not provided'}</p>
+                    <p><strong>👤 Name:</strong> ${escapeHtml(item.ownerName || 'Anonymous')}</p>
+                    <p><strong>📧 Email:</strong> ${escapeHtml(item.ownerEmail || 'Not provided')}</p>
+                    <p><strong>📞 Phone:</strong> ${escapeHtml(item.ownerPhone || 'Not provided')}</p>
                     <p class="contact-note">💡 You can contact the donor to coordinate pickup/delivery</p>
                 </div>
             `;
 
             return `
                 <div class="card">
-                    ${imageUrl ? `<img src="${imageUrl}" alt="${item.itemName}" class="product-img">` : ''}
-                    <h3>${item.itemName} <span class="received-badge">✅ Received ${timeAgo}</span></h3>
-                    <p><strong>Category:</strong> ${item.category || ''}</p>
-                    <p><strong>Location:</strong> ${locationStr}</p>
+                    ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(item.itemName)}" class="product-img">` : ''}
+                    <h3>${escapeHtml(item.itemName)} <span class="received-badge">✅ Received ${timeAgo}</span></h3>
+                    <p><strong>Category:</strong> ${escapeHtml(item.category || '')}</p>
+                    <p><strong>Location:</strong> ${escapeHtml(locationStr)}</p>
                     ${donorInfo}
                 </div>
             `;
@@ -183,6 +198,28 @@ async function loadUserProfile() {
     // Set default values for fields not in user object
     userLocationElement.textContent = 'Getting location...';
     userRank.textContent = '🏆 Rank #- (Local)';
+    updateDashboardUserRank();
+}
+
+async function updateDashboardUserRank() {
+    if (!currentUser || !userRank) return;
+    try {
+        const resp = await axios.get(`${API_BASE_URL}/leaderboard/city`, {
+            withCredentials: true,
+            headers: { 'Content-Type': 'application/json' }
+        });
+        if (resp.data?.success && resp.data.data) {
+            for (const [cityName, users] of Object.entries(resp.data.data)) {
+                const match = users.find(u => u.email === currentUser.email);
+                if (match) {
+                    userRank.textContent = `🏆 Rank #${match.rank} (${cityName})`;
+                    return;
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Could not fetch dashboard user rank:', err?.message || err);
+    }
 }
 
 // Refresh current user profile from backend and update UI
@@ -228,6 +265,52 @@ async function loadDonations() {
     }
 }
 
+// Render a single donation card HTML
+function renderDonationCard(donation) {
+    let locationText = 'Location not specified';
+    if (donation.location) {
+        if (typeof donation.location === 'string') {
+            locationText = donation.location;
+        } else if (donation.location.coordinates) {
+            locationText = `Lat: ${donation.location.coordinates[1].toFixed(4)}, Lon: ${donation.location.coordinates[0].toFixed(4)}`;
+        }
+    }
+
+    const isUrgent = donation.priority === true || donation.priority === 'true' || donation.urgent === true;
+    const imageUrl = donation.images && donation.images.length > 0 ? resolveImageUrl(donation.images[0]) : '';
+
+    let contactInfo = '';
+    if (donation.isClaimed && donation.claimedBy) {
+        const hasContactInfo = donation.claimerName || donation.claimerEmail || donation.claimerPhone;
+        if (hasContactInfo) {
+            contactInfo = `
+                <div class="contact-info">
+                    <h4>📞 Receiver Contact Information:</h4>
+                    <p><strong>👤 Name:</strong> ${escapeHtml(donation.claimerName || 'Anonymous')}</p>
+                    <p><strong>📧 Email:</strong> <span class="contact-detail">${escapeHtml(donation.claimerEmail || 'Not provided')}</span></p>
+                    <p><strong>📞 Phone:</strong> <span class="contact-detail">${escapeHtml(donation.claimerPhone || 'Not provided')}</span></p>
+                    <p class="contact-note">💡 Contact the receiver to coordinate delivery</p>
+                </div>
+            `;
+        }
+    }
+
+    const itemName = escapeHtml(donation.itemName || donation.name || 'Unnamed Item');
+    return `
+        <div class="card" data-item-id="${escapeHtml(donation._id)}">
+            ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="${itemName}" class="product-img">` : ''}
+            <h3>${itemName}</h3>
+            <p>📍 ${escapeHtml(locationText)}</p>
+            <p class="item-category">${escapeHtml(donation.category || 'Uncategorized')}</p>
+            ${isUrgent ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
+            ${contactInfo}
+            <div class="card-actions">
+                ${donation.isClaimed || donation.claimedBy ? '<span class="claimed-badge">✅ Claimed</span>' : `<button class="delete" onclick="deleteDonation('${escapeHtml(donation._id)}')">Delete</button>`}
+            </div>
+        </div>
+    `;
+}
+
 // Display donations in the grid
 function displayDonations(donations) {
     if (!donations || donations.length === 0) {
@@ -235,70 +318,7 @@ function displayDonations(donations) {
         return;
     }
 
-    console.log('Donations data:', donations); // Debug log
-
-    donationsGrid.innerHTML = donations.map(donation => {
-        // Format location properly
-        let locationText = 'Location not specified';
-        if (donation.location) {
-            if (typeof donation.location === 'string') {
-                locationText = donation.location;
-            } else if (donation.location.coordinates) {
-                // If it's a GeoJSON Point object
-                locationText = `Lat: ${donation.location.coordinates[1].toFixed(4)}, Lon: ${donation.location.coordinates[0].toFixed(4)}`;
-            }
-        }
-
-        // Format priority/urgent status
-        const isUrgent = donation.priority === true || donation.priority === 'true' || donation.urgent === true;
-
-        // Get the first image URL
-        let imageUrl = '';
-        if (donation.images && donation.images.length > 0) {
-            const firstImage = donation.images[0];
-            
-            if (firstImage.startsWith('http')) {
-                imageUrl = firstImage;
-            } else if (firstImage.startsWith('/')) {
-                imageUrl = `http://localhost:5000${firstImage}`;
-            } else {
-                imageUrl = `http://localhost:5000/uploads/${firstImage}`;
-            }
-        }
-
-        // Show contact information only for claimed items (receiver info for donor)
-        let contactInfo = '';
-        if (donation.isClaimed && donation.claimedBy) {
-            const hasContactInfo = donation.claimerName || donation.claimerEmail || donation.claimerPhone;
-            if (hasContactInfo) {
-                contactInfo = `
-                    <div class="contact-info">
-                        <h4>📞 Receiver Contact Information:</h4>
-                        <p><strong>👤 Name:</strong> ${donation.claimerName || 'Anonymous'}</p>
-                        <p><strong>📧 Email:</strong> <span class="contact-detail">${donation.claimerEmail || 'Not provided'}</span></p>
-                        <p><strong>📞 Phone:</strong> <span class="contact-detail">${donation.claimerPhone || 'Not provided'}</span></p>
-                        <p class="contact-note">💡 Contact the receiver to coordinate delivery</p>
-                    </div>
-                `;
-            }
-        }
-
-        return `
-            <div class="card" data-item-id="${donation._id}">
-                ${imageUrl ? `<img src="${imageUrl}" 
-                     alt="${donation.itemName || donation.name || 'Item'}" 
-                     class="product-img">` : ''}
-                <h3>${donation.itemName || donation.name || 'Unnamed Item'}</h3>
-                <p>📍 ${locationText}</p>
-                <p class="item-category">${donation.category || 'Uncategorized'}</p>
-                ${isUrgent ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
-                ${contactInfo}
-                <div class="card-actions">
-                    ${donation.isClaimed || donation.claimedBy ? '<span class="claimed-badge">✅ Claimed</span>' : `<button class="delete" onclick="deleteDonation('${donation._id}')">Delete</button>`}
-                </div>
-            </div>
-        `;
-    }).join('');
+    donationsGrid.innerHTML = donations.map(renderDonationCard).join('');
 }
 
 // Delete a donation
@@ -366,15 +386,15 @@ function getCurrentLocation() {
                     // Get address from coordinates using reverse geocoding
                     const address = await reverseGeocode(userLocation.latitude, userLocation.longitude);
                     userLocationElement.textContent = address;
-                    
-                    // Initialize map
-                    initializeMap();
-                    
+
+                    // Update or initialize map
+                    syncMapWithUserLocation();
+
                     resolve(userLocation);
                 } catch (error) {
                     console.error('Error getting address:', error);
                     userLocationElement.textContent = `${userLocation.latitude.toFixed(4)}, ${userLocation.longitude.toFixed(4)}`;
-                    initializeMap();
+                    syncMapWithUserLocation();
                     resolve(userLocation);
                 }
             },
@@ -523,8 +543,45 @@ customStyle.textContent = `
 `;
 document.head.appendChild(customStyle);
 
+function syncMapWithUserLocation() {
+    if (!map) {
+        initializeMap();
+        return;
+    }
+    if (!userLocation || pinnedLocation) return;
+
+    map.setView([userLocation.latitude, userLocation.longitude], 13);
+    if (userMarker) {
+        map.removeLayer(userMarker);
+    }
+    if (accuracyCircle) {
+        map.removeLayer(accuracyCircle);
+    }
+
+    userMarker = L.marker([userLocation.latitude, userLocation.longitude], {
+        icon: customIcon,
+        draggable: true,
+        autoPan: true
+    }).addTo(map)
+      .bindPopup('Your current location<br>Drag to adjust')
+      .openPopup();
+
+    accuracyCircle = L.circle([userLocation.latitude, userLocation.longitude], {
+        color: '#4a90e2',
+        fillColor: '#4a90e2',
+        fillOpacity: 0.1,
+        radius: userLocation.accuracy || 200
+    }).addTo(map);
+
+    userMarker.on('dragend', async function(event) {
+        const newPosition = event.target.getLatLng();
+        await pinLocationOnMap(newPosition.lat, newPosition.lng);
+    });
+}
+
 // Initialize Leaflet map
 function initializeMap() {
+    if (map) return;
     console.log('Initializing map...');
     
     // Use userLocation if available, otherwise use a default location (e.g., New Delhi)
@@ -560,7 +617,7 @@ function initializeMap() {
           .openPopup();
 
         // Add circle to show accuracy
-        L.circle([userLocation.latitude, userLocation.longitude], {
+        accuracyCircle = L.circle([userLocation.latitude, userLocation.longitude], {
             color: '#4a90e2',
             fillColor: '#4a90e2',
             fillOpacity: 0.1,
@@ -680,9 +737,12 @@ async function pinLocationOnMap(lat, lng) {
         
         // Update map marker with draggable option
         if (map) {
-            // Remove existing marker
+            // Remove existing marker and circle
             if (userMarker) {
                 map.removeLayer(userMarker);
+            }
+            if (accuracyCircle) {
+                map.removeLayer(accuracyCircle);
             }
             
             // Add new pinned marker that can be dragged
@@ -708,12 +768,26 @@ async function pinLocationOnMap(lat, lng) {
             map.setView([lat, lng], 15);
             
             // Add circle to show approximate area
-            L.circle([lat, lng], {
+            accuracyCircle = L.circle([lat, lng], {
                 color: '#4a90e2',
                 fillColor: '#4a90e2',
                 fillOpacity: 0.1,
                 radius: 200 // 200m radius for pinned location
             }).addTo(map);
+        }
+
+        // Persist pinned coordinates to backend so leaderboard/city stats stay in sync
+        try {
+            await axios.post(`${API_BASE_URL}/auth/location`, {
+                latitude: lat,
+                longitude: lng
+            }, {
+                withCredentials: true,
+                headers: { 'Content-Type': 'application/json' }
+            });
+            updateDashboardUserRank();
+        } catch (err) {
+            console.warn('Failed to save pinned location to server:', err?.response?.data || err?.message || err);
         }
         
         // Keep pointer cursor
@@ -771,18 +845,11 @@ function initializeEventListeners() {
         donateForm.addEventListener('submit', handleDonateSubmit);
     }
 
-    const receiveForm = document.getElementById('receiveForm');
-    if (receiveForm) {
-        receiveForm.addEventListener('submit', handleReceiveSubmit);
-    }
-
     // Overlay close events
     window.addEventListener('click', function(e) {
         const donateOverlay = document.getElementById('donateOverlay');
-        const receiveOverlay = document.getElementById('receiveOverlay');
-
-  if (e.target === donateOverlay) closeOverlay();
-});
+        if (e.target === donateOverlay) closeOverlay();
+    });
 
     // ESC key to close overlays
     document.addEventListener('keydown', function(e) {
@@ -805,10 +872,10 @@ function initializeEventListeners() {
 async function handleDonateSubmit(event) {
     event.preventDefault();
     
-    const donateBtn = document.getElementById('donateBtn');
+    const submitBtn = event.target.querySelector('.submit-btn');
     
     try {
-        setLoading(donateBtn, true);
+        setLoading(submitBtn, true);
         
         // Get current location if not available
         if (!userLocation && !pinnedLocation) {
@@ -880,7 +947,7 @@ async function handleDonateSubmit(event) {
             alert('Failed to donate item. Please try again.');
         }
     } finally {
-        setLoading(donateBtn, false);
+        setLoading(submitBtn, false);
     }
 }
 
@@ -926,12 +993,16 @@ function populateLocationField() {
 
 // Utility functions
 function setLoading(button, isLoading) {
+    if (!button) return;
     if (isLoading) {
+        if (!button.dataset.originalText) {
+            button.dataset.originalText = button.textContent;
+        }
         button.disabled = true;
         button.textContent = 'Loading...';
     } else {
         button.disabled = false;
-        button.textContent = button.id === 'donateBtn' ? 'Donate' : 'Receive';
+        button.textContent = button.dataset.originalText || 'Submit';
     }
 }
 
@@ -1405,7 +1476,7 @@ function displayCityLeaderboard(cityData) {
     Object.entries(cityData).forEach(([cityName, users]) => {
         html += `
             <div class="city-leaderboard">
-                <h3 class="city-title">🏙️ ${cityName}</h3>
+                <h3 class="city-title">🏙️ ${escapeHtml(cityName)}</h3>
                 <div class="leaderboard-table">
                     <div class="leaderboard-header">
                         <span class="rank-col">Rank</span>
@@ -1422,7 +1493,7 @@ function displayCityLeaderboard(cityData) {
             html += `
                 <div class="leaderboard-row ${isCurrentUser ? 'current-user' : ''}">
                     <span class="rank-col">${rankEmoji}</span>
-                    <span class="name-col">${user.name}${isCurrentUser ? ' (You)' : ''}</span>
+                    <span class="name-col">${escapeHtml(user.name)}${isCurrentUser ? ' (You)' : ''}</span>
                     <span class="points-col">${user.points}</span>
                     <span class="activity-col">${user.donationCount}D / ${user.receivedCount}R</span>
                 </div>
@@ -1469,8 +1540,8 @@ function displayGlobalLeaderboard(users) {
         html += `
             <div class="leaderboard-row ${isCurrentUser ? 'current-user' : ''}">
                 <span class="rank-col">${rankEmoji}</span>
-                <span class="name-col">${user.name}${isCurrentUser ? ' (You)' : ''}</span>
-                <span class="city-col">${user.city}</span>
+                <span class="name-col">${escapeHtml(user.name)}${isCurrentUser ? ' (You)' : ''}</span>
+                <span class="city-col">${escapeHtml(user.city || 'Unknown')}</span>
                 <span class="points-col">${user.points}</span>
                 <span class="activity-col">${user.donationCount}D / ${user.receivedCount}R</span>
             </div>
@@ -1519,14 +1590,14 @@ function searchDonations() {
 function displayFilteredDonations(filteredDonations, searchQuery) {
     if (!donationsGrid) return;
     
-    // Add search results info
+    const safeQuery = escapeHtml(searchQuery);
     let resultsInfo = '';
     if (filteredDonations.length === 0) {
-        resultsInfo = `<div class="search-results-info">❌ No items found matching "${searchQuery}"</div>`;
+        resultsInfo = `<div class="search-results-info">❌ No items found matching "${safeQuery}"</div>`;
     } else if (filteredDonations.length === 1) {
-        resultsInfo = `<div class="search-results-info">✅ Found 1 item matching "${searchQuery}"</div>`;
+        resultsInfo = `<div class="search-results-info">✅ Found 1 item matching "${safeQuery}"</div>`;
     } else {
-        resultsInfo = `<div class="search-results-info">✅ Found ${filteredDonations.length} items matching "${searchQuery}"</div>`;
+        resultsInfo = `<div class="search-results-info">✅ Found ${filteredDonations.length} items matching "${safeQuery}"</div>`;
     }
     
     if (filteredDonations.length === 0) {
@@ -1534,70 +1605,7 @@ function displayFilteredDonations(filteredDonations, searchQuery) {
         return;
     }
     
-    // Use the existing displayDonations logic but with filtered data
-    const filteredHTML = filteredDonations.map(donation => {
-        // Format location properly
-        let locationText = 'Location not specified';
-        if (donation.location) {
-            if (typeof donation.location === 'string') {
-                locationText = donation.location;
-            } else if (donation.location.coordinates) {
-                locationText = `Lat: ${donation.location.coordinates[1].toFixed(4)}, Lon: ${donation.location.coordinates[0].toFixed(4)}`;
-            }
-        }
-
-        // Format priority/urgent status
-        const isUrgent = donation.priority === true || donation.priority === 'true' || donation.urgent === true;
-
-        // Get the first image URL
-        let imageUrl = '';
-        if (donation.images && donation.images.length > 0) {
-            const firstImage = donation.images[0];
-            
-            if (firstImage.startsWith('http')) {
-                imageUrl = firstImage;
-            } else if (firstImage.startsWith('/')) {
-                imageUrl = `http://localhost:5000${firstImage}`;
-            } else {
-                imageUrl = `http://localhost:5000/uploads/${firstImage}`;
-            }
-        }
-
-        // Show contact information only for claimed items (receiver info for donor)
-        let contactInfo = '';
-        if (donation.isClaimed && donation.claimedBy) {
-            const hasContactInfo = donation.claimerName || donation.claimerEmail || donation.claimerPhone;
-            if (hasContactInfo) {
-                contactInfo = `
-                    <div class="contact-info">
-                        <h4>📞 Receiver Contact Information:</h4>
-                        <p><strong>👤 Name:</strong> ${donation.claimerName || 'Anonymous'}</p>
-                        <p><strong>📧 Email:</strong> <span class="contact-detail">${donation.claimerEmail || 'Not provided'}</span></p>
-                        <p><strong>📞 Phone:</strong> <span class="contact-detail">${donation.claimerPhone || 'Not provided'}</span></p>
-                        <p class="contact-note">💡 Contact the receiver to coordinate delivery</p>
-                    </div>
-                `;
-            }
-        }
-
-        return `
-            <div class="card" data-item-id="${donation._id}">
-                ${imageUrl ? `<img src="${imageUrl}" 
-                     alt="${donation.itemName || donation.name || 'Item'}" 
-                     class="product-img">` : ''}
-                <h3>${donation.itemName || donation.name || 'Unnamed Item'}</h3>
-                <p>📍 ${locationText}</p>
-                <p class="item-category">${donation.category || 'Uncategorized'}</p>
-                ${isUrgent ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
-                ${contactInfo}
-                <div class="card-actions">
-                    ${donation.isClaimed || donation.claimedBy ? '<span class="claimed-badge">✅ Claimed</span>' : `<button class="delete" onclick="deleteDonation('${donation._id}')">Delete</button>`}
-                </div>
-            </div>
-        `;
-    }).join('');
-    
-    donationsGrid.innerHTML = resultsInfo + filteredHTML;
+    donationsGrid.innerHTML = resultsInfo + filteredDonations.map(renderDonationCard).join('');
 }
 
 function clearSearch() {

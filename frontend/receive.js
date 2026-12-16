@@ -1,5 +1,21 @@
 // API Base URL
 const API_BASE_URL = 'http://localhost:5000/api';
+const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function resolveImageUrl(imagePath) {
+    if (!imagePath) return '';
+    if (imagePath.startsWith('http')) return imagePath;
+    return `${API_ORIGIN}${imagePath.startsWith('/') ? imagePath : `/uploads/${imagePath}`}`;
+}
 
 // Global variables
 let currentUser = null;
@@ -74,14 +90,17 @@ document.head.appendChild(customStyle);
 document.addEventListener('DOMContentLoaded', function() {
     checkAuthentication();
     initializeEventListeners();
-    setTimeout(initializeMap, 1000);
-    // Load received items on page load
-    loadReceivedItems();
+    setTimeout(() => {
+        if (!map) {
+            initializeMap();
+        }
+    }, 1000);
 });
 
-// Load items the user has received (items where claimedBy == currentUser._id)
+// Load items the user has received (items where claimedBy == currentUser.id)
 async function loadReceivedItems() {
-    if (!currentUser || !currentUser._id) return;
+    const userId = currentUser?.id || currentUser?._id;
+    if (!userId) return;
     
     const container = document.getElementById('receivedItems');
     if (!container) return;
@@ -89,7 +108,7 @@ async function loadReceivedItems() {
     try {
         container.innerHTML = '<div class="loading">Loading received items...</div>';
         
-        const resp = await axios.get(`${API_BASE_URL}/items?claimedBy=${currentUser._id}`, { 
+        const resp = await axios.get(`${API_BASE_URL}/items?claimedBy=${userId}`, { 
             withCredentials: true,
             headers: {
                 'Content-Type': 'application/json'
@@ -113,8 +132,7 @@ async function loadReceivedItems() {
         };
 
         container.innerHTML = items.map(item => {
-            const imageUrl = item.images && item.images[0] ? 
-                `${API_BASE_URL.replace('/api','')}${item.images[0].replace('/api','')}` : '';
+            const imageUrl = item.images && item.images[0] ? resolveImageUrl(item.images[0]) : '';
 
             const locationStr = item.location?.coordinates ? 
                 `${item.location.coordinates[1].toFixed(4)}, ${item.location.coordinates[0].toFixed(4)}` : 
@@ -127,29 +145,31 @@ async function loadReceivedItems() {
                 <div class="card received-item">
                     ${imageUrl ? `
                         <div class="image-container">
-                            <img src="${imageUrl}" alt="${item.itemName}" class="product-img">
+                            <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(item.itemName)}" class="product-img">
                             <span class="received-badge">✅ Received ${timeAgo}</span>
                             <div class="received-overlay">Successfully Claimed</div>
                         </div>
                     ` : '<div class="no-image">No Image Available</div>'}
                     
                     <div class="card-content">
-                        <h3>${item.itemName}</h3>
+                        <h3>${escapeHtml(item.itemName)}</h3>
                         <div class="item-details">
-                            <p><strong>Category:</strong> ${item.category}</p>
+                            <p><strong>Category:</strong> ${escapeHtml(item.category)}</p>
                             <p><strong>Received:</strong> ${timeAgo}</p>
-                            <p><strong>From:</strong> ${item.ownerName || 'Anonymous'}</p>
-                            <p><strong>Location:</strong> ${locationStr}</p>
-                            ${item.description ? `<p class="item-description">${item.description}</p>` : ''}
+                            <p><strong>From:</strong> ${escapeHtml(item.ownerName || 'Anonymous')}</p>
+                            <p><strong>Location:</strong> ${escapeHtml(locationStr)}</p>
+                            ${item.description ? `<p class="item-description">${escapeHtml(item.description)}</p>` : ''}
                         </div>
                     </div>
                 </div>
             `;
         }).join('');
 
-        // Add styles for received items
-        const style = document.createElement('style');
-        style.textContent = `
+        // Inject styles for received items once
+        if (!document.getElementById('received-items-styles')) {
+            const style = document.createElement('style');
+            style.id = 'received-items-styles';
+            style.textContent = `
             .received-item {
                 display: flex;
                 flex-direction: column;
@@ -223,7 +243,8 @@ async function loadReceivedItems() {
                 border-radius: 4px;
             }
         `;
-        document.head.appendChild(style);
+            document.head.appendChild(style);
+        }
 
     } catch (err) {
         container.innerHTML = '<div class="error">Failed to load received items. Please try again.</div>';
@@ -260,6 +281,7 @@ async function checkAuthentication() {
 
 // Initialize map
 function initializeMap() {
+    if (map) return;
     console.log('Initializing map...');
     
     // Use userLocation if available, otherwise use a default location (e.g., New Delhi)
@@ -324,6 +346,22 @@ async function getCurrentLocation() {
                     longitude: position.coords.longitude,
                     accuracy: position.coords.accuracy
                 };
+                if (map && !pinnedLocation) {
+                    map.setView([userLocation.latitude, userLocation.longitude], 13);
+                    if (!userMarker) {
+                        userMarker = L.marker([userLocation.latitude, userLocation.longitude], {
+                            icon: customIcon,
+                            draggable: true,
+                            autoPan: true
+                        }).addTo(map)
+                          .bindPopup('Your location<br>Drag to adjust')
+                          .openPopup();
+                        userMarker.on('dragend', async function(event) {
+                            const newPosition = event.target.getLatLng();
+                            await pinLocationOnMap(newPosition.lat, newPosition.lng);
+                        });
+                    }
+                }
                 resolve(userLocation);
             },
             (error) => {
@@ -406,10 +444,12 @@ async function handleSearch(event) {
     event.preventDefault();
     
     const form = event.target;
-    const lat = form.dataset.lat || (userLocation ? userLocation.latitude : null);
-    const lon = form.dataset.lon || (userLocation ? userLocation.longitude : null);
+    const rawLat = form.dataset.lat ?? (userLocation ? userLocation.latitude : null);
+    const rawLon = form.dataset.lon ?? (userLocation ? userLocation.longitude : null);
+    const parsedLat = parseFloat(rawLat);
+    const parsedLon = parseFloat(rawLon);
     
-    if (!lat || !lon) {
+    if (rawLat == null || rawLon == null || !Number.isFinite(parsedLat) || !Number.isFinite(parsedLon)) {
         alert('Please set your location first');
         return;
     }
@@ -420,22 +460,17 @@ async function handleSearch(event) {
         category: formData.get('category'),
         gender: formData.get('gender'),
         location: {
-            lat: parseFloat(lat),
-            lon: parseFloat(lon)
+            lat: parsedLat,
+            lon: parsedLon
         }
     };
     
+    const recommendedContainer = document.getElementById('recommendedItems');
+    const matchedContainer = document.getElementById('matchedItems');
     try {
-        const recommendedContainer = document.getElementById('recommendedItems');
-        const matchedContainer = document.getElementById('matchedItems');
         if (recommendedContainer) recommendedContainer.innerHTML = '<div class="loading">Searching...</div>';
         if (matchedContainer) matchedContainer.innerHTML = '<div class="loading">Searching...</div>';
 
-        if (!searchData.location || (!searchData.location.lat && !searchData.location.lon)) {
-            throw new Error('Please set your location on the map before searching');
-        }
-
-        console.log('Sending search request:', searchData);
         const response = await axios.post(`${API_BASE_URL}/match`, searchData, {
             withCredentials: true,
             headers: {
@@ -443,27 +478,24 @@ async function handleSearch(event) {
             }
         });
         
-        console.log('Search response:', response.data);
-        if (!response.data || !response.data.results) {
-            console.error('Invalid response format:', response.data);
+        if (!response.data || !Array.isArray(response.data.results)) {
+            displayResults([]);
             alert('Server returned an invalid response format');
             return;
         }
 
         if (response.data.results.length === 0) {
-            console.log('No results found. Query:', response.data.query);
+            displayResults([]);
             alert('No matching items found in your area. Try adjusting your search criteria or increasing the search radius.');
             return;
         }
         
-        // Log breakdown of results
-        const distances = response.data.results.map(r => r.breakdown.distKm);
-        console.log('Result distances (km):', distances);
-        console.log('Total candidates:', response.data.totalCandidates);
-        
         displayResults(response.data.results);
     } catch (error) {
         console.error('Search error:', error.response?.data || error);
+        const errorMsg = escapeHtml(error.response?.data?.message || 'Error searching for items. Please try again.');
+        if (matchedContainer) matchedContainer.innerHTML = `<div class="error">${errorMsg}</div>`;
+        if (recommendedContainer) recommendedContainer.innerHTML = `<div class="error">${errorMsg}</div>`;
         alert(error.response?.data?.message || 'Error searching for items. Please try again.');
     }
 }
@@ -479,105 +511,45 @@ function displayResults(results) {
         return;
     }
     
-    console.log('Processing results:', results);
-    
     // Separate items based on 5km threshold
-    const matchedItems = results.filter(result => result.breakdown.distKm <= 5); // Items within 5km
-    const recommendedItems = results.filter(result => result.breakdown.distKm > 5); // Items beyond 5km
+    const matchedItems = results.filter(result => Number.isFinite(result.breakdown?.distKm) && result.breakdown.distKm <= 5);
+    const recommendedItems = results.filter(result => !Number.isFinite(result.breakdown?.distKm) || result.breakdown.distKm > 5);
     
-    console.log('Matched items:', matchedItems.length);
-    console.log('Recommended items:', recommendedItems.length);
-    
-    // Display matched items
     if (matchedContainer) {
-        if (matchedItems.length > 0) {
-            matchedContainer.innerHTML = matchedItems.map(result => {
-                const { donor, combinedScore, breakdown } = result;
-                const imageUrl = donor.images && donor.images[0] ? 
-                    `${API_BASE_URL.replace('/api', '')}${donor.images[0].replace('/api', '')}` : '';
-                return `
-                    <div class="card">
-                        ${imageUrl ? 
-                            `<img src="${imageUrl}" alt="${donor.itemName}" class="product-img">` : 
-                            '<div class="no-image">No Image</div>'}
-                        <h3>${donor.itemName}</h3>
-                        <p><strong>Category:</strong> ${donor.category}</p>
-                        <p><strong>Distance:</strong> ${breakdown.distKm.toFixed(1)} km away</p>
-                        <p><span class="match-score">${(combinedScore * 100).toFixed(0)}% Match</span></p>
-                        ${donor.priority ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
-                        <div class="card-actions">
-                            <button class="accept-btn" data-item-id="${donor._id}">Accept</button>
-                            <button class="pass-btn" data-item-id="${donor._id}">Pass</button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        } else {
-            matchedContainer.innerHTML = '<div class="no-items">No nearby matches found</div>';
-        }
+        matchedContainer.innerHTML = matchedItems.length > 0
+            ? matchedItems.map(result => createItemCard(result)).join('')
+            : '<div class="no-items">No nearby matches found</div>';
     }
     
-    // Display recommended items
     if (recommendedContainer) {
-        if (recommendedItems.length > 0) {
-            recommendedContainer.innerHTML = recommendedItems.map(result => {
-                const { donor, combinedScore, breakdown } = result;
-                const imageUrl = donor.images && donor.images[0] ? 
-                    `${API_BASE_URL.replace('/api', '')}${donor.images[0].replace('/api', '')}` : '';
-                return `
-                    <div class="card">
-                        ${imageUrl ? 
-                            `<img src="${imageUrl}" alt="${donor.itemName}" class="product-img">` : 
-                            '<div class="no-image">No Image</div>'}
-                        <h3>${donor.itemName}</h3>
-                        <p><strong>Category:</strong> ${donor.category}</p>
-                        <p><strong>Distance:</strong> ${breakdown.distKm.toFixed(1)} km away</p>
-                        <p><span class="match-score">${(combinedScore * 100).toFixed(0)}% Match</span></p>
-                        ${donor.priority ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
-                        <div class="card-actions">
-                            <button class="accept-btn" data-item-id="${donor._id}">Accept</button>
-                            <button class="pass-btn" data-item-id="${donor._id}">Pass</button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        } else {
-            recommendedContainer.innerHTML = '<div class="no-items">No recommendations found</div>';
-        }
+        recommendedContainer.innerHTML = recommendedItems.length > 0
+            ? recommendedItems.map(result => createItemCard(result)).join('')
+            : '<div class="no-items">No recommendations found</div>';
     }
-
-    // Refresh received items
-    loadReceivedItems();
 }
 
 // Create item card HTML
 function createItemCard(result, options = {}) {
     const { donor, combinedScore, breakdown } = result;
-    // Try to show a readable location if available
-    let locationStr = '';
-    if (donor.location && donor.location.address) {
-        locationStr = donor.location.address;
-    } else if (donor.location && Array.isArray(donor.location.coordinates)) {
-        locationStr = `${donor.location.coordinates[1]?.toFixed(4) || ''}, ${donor.location.coordinates[0]?.toFixed(4) || ''}`;
-    }
-    
-    // Handle image URL properly
-    const imageUrl = donor.images && donor.images[0] ? 
-        `${API_BASE_URL.replace('/api', '')}${donor.images[0].replace('/api', '')}` : '';
+    const imageUrl = donor.images && donor.images[0] ? resolveImageUrl(donor.images[0]) : '';
+    const distText = Number.isFinite(breakdown?.distKm)
+        ? `${breakdown.distKm.toFixed(1)} km away`
+        : 'Distance unavailable';
+    const scorePct = Number.isFinite(combinedScore) ? (combinedScore * 100).toFixed(0) : '0';
         
     return `
         <div class="card">
             ${imageUrl ? 
-                `<img src="${imageUrl}" alt="${donor.itemName}" class="product-img">` :
+                `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(donor.itemName)}" class="product-img">` : 
                 '<div class="no-image">No Image</div>'}
-            <h3>${donor.itemName}${locationStr ? ` <span class='location-in-name'>(${locationStr})</span>` : ''}</h3>
-            <p><strong>Category:</strong> ${donor.category}</p>
-            <p><strong>Distance:</strong> ${breakdown.distKm.toFixed(1)} km away</p>
-            <p><span class="score-badge">${(combinedScore * 100).toFixed(0)}% Match</span></p>
+            <h3>${escapeHtml(donor.itemName)}</h3>
+            <p><strong>Category:</strong> ${escapeHtml(donor.category)}</p>
+            <p><strong>Distance:</strong> ${distText}</p>
+            <p><span class="match-score">${scorePct}% Match</span></p>
             ${donor.priority ? '<p class="urgent-badge">🚨 URGENT</p>' : ''}
             <div class="card-actions">
-                ${options.hideActions ? '' : `<button class="accept-btn" data-item-id="${donor._id}">Accept</button>
-                <button class="pass-btn" data-item-id="${donor._id}">Pass</button>`}
+                ${options.hideActions ? '' : `<button class="accept-btn" data-item-id="${escapeHtml(donor._id)}">Accept</button>
+                <button class="pass-btn" data-item-id="${escapeHtml(donor._id)}">Pass</button>`}
             </div>
         </div>
     `;
