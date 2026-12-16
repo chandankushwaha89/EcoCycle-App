@@ -1,2 +1,2 @@
 # EcoCycle-App
-EcoCycle connects donors and receivers to reduce waste.
+EcoCycle is a Quantum University SIH Hackathon project connecting donors and receivers to reduce waste.
